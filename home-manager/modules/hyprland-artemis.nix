@@ -2,45 +2,65 @@
 let
     verticalMonitor = "DP-6,1920x1080@164.92,2560x0,1,transform,1";
     wayvncDir = "${config.home.homeDirectory}/.config/wayvnc";
+
+    wayvncTlsGen = pkgs.writeShellScript "wayvnc-gen-tls" ''
+        set -e
+        if [ ! -f "${wayvncDir}/tls_key.pem" ] || [ ! -f "${wayvncDir}/tls_cert.pem" ]; then
+            ${pkgs.openssl}/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 \
+                -days 3650 -nodes -keyout "${wayvncDir}/tls_key.pem" -out "${wayvncDir}/tls_cert.pem" \
+                -subj /CN=artemis \
+                -addext subjectAltName=DNS:artemis,IP:127.0.0.1
+        fi
+    '';
+
+    # One wayvnc instance per monitor, each on its own port and wayvncctl
+    # socket (both default to a fixed path, so two instances would collide
+    # without -S), so both can be viewed at once from two VNC connections.
+    wayvncOutputs = [
+        { output = "DP-5"; port = 5900; }
+        { output = "DP-6"; port = 5901; }
+    ];
+
+    mkWayvncConfigFile = { output, port }: {
+        name = ".config/wayvnc/config-${output}";
+        value.text = ''
+            address=0.0.0.0
+            port=${toString port}
+            enable_auth=true
+            enable_pam=true
+            private_key_file=${wayvncDir}/tls_key.pem
+            certificate_file=${wayvncDir}/tls_cert.pem
+        '';
+    };
+
+    mkWayvncServiceEntry = { output, port }: {
+        name = "wayvnc-${output}";
+        value = {
+            Unit = {
+                Description = "wayvnc remote desktop server for ${output}";
+                After = [ "graphical-session.target" ];
+                PartOf = [ "graphical-session.target" ];
+            };
+            Service = {
+                ExecStartPre = "${wayvncTlsGen}";
+                ExecStart = "${pkgs.wayvnc}/bin/wayvnc --config=${wayvncDir}/config-${output} -o ${output} -S %t/wayvncctl-${output}";
+                Restart = "on-failure";
+                RestartSec = 2;
+            };
+            Install.WantedBy = [ "graphical-session.target" ];
+        };
+    };
 in
 {
     # Remote desktop (phone/laptop) over Tailscale. wayvnc talks to Hyprland
     # directly via wlr-screencopy/virtual-pointer/virtual-keyboard, no portal
     # needed. It binds every interface, but nixos/artemis.nix only lets
-    # tailscale0 reach the port, so it's unreachable from the LAN/WAN NICs.
+    # tailscale0 reach the ports, so they're unreachable from the LAN/WAN NICs.
     # Auth is PAM (your real Linux password, typed in the VNC client), so
     # there's no secret in this repo; TLS still needs a cert, which this
     # generates on first run instead of needing a manual openssl step.
-    home.file.".config/wayvnc/config".text = ''
-        address=0.0.0.0
-        enable_auth=true
-        enable_pam=true
-        private_key_file=${wayvncDir}/tls_key.pem
-        certificate_file=${wayvncDir}/tls_cert.pem
-    '';
-
-    systemd.user.services.wayvnc = {
-        Unit = {
-            Description = "wayvnc remote desktop server for the Hyprland session";
-            After = [ "graphical-session.target" ];
-            PartOf = [ "graphical-session.target" ];
-        };
-        Service = {
-            ExecStartPre = "${pkgs.writeShellScript "wayvnc-gen-tls" ''
-                set -e
-                if [ ! -f "${wayvncDir}/tls_key.pem" ] || [ ! -f "${wayvncDir}/tls_cert.pem" ]; then
-                    ${pkgs.openssl}/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 \
-                        -days 3650 -nodes -keyout "${wayvncDir}/tls_key.pem" -out "${wayvncDir}/tls_cert.pem" \
-                        -subj /CN=artemis \
-                        -addext subjectAltName=DNS:artemis,IP:127.0.0.1
-                fi
-            ''}";
-            ExecStart = "${pkgs.wayvnc}/bin/wayvnc --config=${wayvncDir}/config";
-            Restart = "on-failure";
-            RestartSec = 2;
-        };
-        Install.WantedBy = [ "graphical-session.target" ];
-    };
+    home.file = builtins.listToAttrs (map mkWayvncConfigFile wayvncOutputs);
+    systemd.user.services = builtins.listToAttrs (map mkWayvncServiceEntry wayvncOutputs);
 
     wayland.windowManager.hyprland.settings.monitor = [
         "DP-5,2560x1440@240,0x0,1"
