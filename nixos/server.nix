@@ -415,6 +415,9 @@
                     "draft.deafwired.dev" = {
                         service = "http://localhost:3457";
                     };
+                    "ssh.deafwired.dev" = {
+                        service = "ssh://localhost:8787";
+                    };
                 };
                 default = "http_status:404";
             };
