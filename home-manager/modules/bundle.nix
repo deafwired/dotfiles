@@ -13,6 +13,7 @@
             ./wofi.nix
             ./lazygit.nix
             ./kitty.nix
+            ./ssh.nix
             ./stylix.nix
         ]
         ++ lib.optionals (device != "server") [ ./hyprland.nix ]
