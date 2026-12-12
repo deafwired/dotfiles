@@ -35,6 +35,11 @@
         persistent = true;
         allowReboot = false;
     };
+    # autoUpgrade runs as root but the repo is owned by matt
+    programs.git = {
+        enable = true;
+        config.safe.directory = "/home/matt/dotfiles";
+    };
 
 	networking.hostName = "server";
     networking.firewall = {
@@ -85,6 +90,29 @@
     };
     services.desktopManager.gnome.enable = true;
 
+    # Auto-login on boot (GDM for the GUI, getty for the text console)
+    services.displayManager.autoLogin = {
+        enable = true;
+        user = "matt";
+    };
+    services.getty.autologinUser = "matt";
+
+    # Never sleep, suspend or hibernate, GUI or not
+    systemd.targets = {
+        sleep.enable = false;
+        suspend.enable = false;
+        hibernate.enable = false;
+        hybrid-sleep.enable = false;
+    };
+    services.logind.settings.Login = {
+        HandleLidSwitch = "ignore";
+        HandleLidSwitchExternalPower = "ignore";
+        HandleSuspendKey = "ignore";
+        HandleHibernateKey = "ignore";
+        HandlePowerKey = "ignore";
+        IdleAction = "ignore";
+    };
+
     programs.dconf = {
         enable = true;
         profiles.user.databases = [
@@ -93,6 +121,11 @@
                     "org/gnome/desktop/interface" = {
                         color-scheme = "prefer-dark";
                         gtk-theme = "Adwaita-dark";
+                    };
+                    # GNOME's own idle suspend
+                    "org/gnome/settings-daemon/plugins/power" = {
+                        sleep-inactive-ac-type = "nothing";
+                        sleep-inactive-battery-type = "nothing";
                     };
                 };
             }
@@ -171,6 +204,7 @@
     };
     users.groups.media = {};
     systemd.services.slskd.serviceConfig.ProtectHome = lib.mkForce "read-only";
+    systemd.services.slskd.serviceConfig.PrivateUsers = lib.mkForce false;
 
     # Factorio
     services.factorio = {
@@ -295,9 +329,12 @@
                 use_x_forwarded_for = true;
                 trusted_proxies = [ "127.0.0.1" "::1" ];
             };
+            mobile_app = {};
         };
-        extraComponents = [
+        extraComponents = lib.mkOptionDefault [
             "zha"
+            "mobile_app"
+            "google_translate"
         ];
     };
     # Wishlist (Express app in ~/Code/wishlist, served on :3456 via cloudflared)
@@ -317,9 +354,9 @@
         };
     };
 
-    # Street Brawl draft (Node app in ~/Code/sbdraft, served on :3457 via cloudflared)
-    systemd.services.sbdraft = {
-        description = "Street Brawl draft server";
+    # Deadlock draft (Node app in ~/Code/sbdraft, served on :3457 via cloudflared)
+    systemd.services.deadlock-draft = {
+        description = "Deadlock draft server";
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
         wantedBy = [ "multi-user.target" ];
@@ -340,6 +377,7 @@
     # cloudflared
     services. cloudflared = {
         enable = true;
+        package = pkgs-unstable.cloudflared;
         tunnels = {
             "fb3f22e6-b732-4d36-bbc6-a4de3740a58c" = {
                 credentialsFile = "/var/lib/home.json";

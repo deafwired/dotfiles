@@ -8,5 +8,6 @@
             ./mysql.nix
             ./torrent.nix
             ./copyparty.nix
+            ./disk-alerts.nix
         ];
 }
