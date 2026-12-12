@@ -3,6 +3,7 @@
   gnused,
   git,
   lib,
+  perl,
   stdenv,
   maven,
   makeWrapper,
@@ -29,6 +30,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [
     git
+    perl
     maven
     makeWrapper
     copyDesktopItems
@@ -51,7 +53,17 @@ stdenv.mkDerivation {
   '';
 
   # launch4j downloads and runs a native binary during the package phase.
-  patches = [ ./forge-mtg-no-launch4j.patch ];
+  # Strip its <plugin> block instead of using a fixed-context patch, which
+  # breaks whenever upstream touches nearby lines.
+  postPatch = ''
+    for f in forge-gui-desktop/pom.xml forge-gui-mobile-dev/pom.xml; do
+      perl -0pi -e 's{\s*<plugin>(?:(?!</plugin>).)*?launch4j-maven-plugin.*?</plugin>}{}s' "$f"
+      if grep -q launch4j-maven-plugin "$f"; then
+        echo "failed to strip launch4j from $f" >&2
+        exit 1
+      fi
+    done
+  '';
 
   doCheck = false; # Needs a running Xorg
 
