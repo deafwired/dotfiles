@@ -40,6 +40,14 @@ let
                 Description = "wayvnc remote desktop server for ${output}";
                 After = [ "graphical-session.target" ];
                 PartOf = [ "graphical-session.target" ];
+                # graphical-session.target also fires for GNOME logins (it's
+                # not Hyprland-specific), where wayvnc's wlroots protocols
+                # don't exist, so it would otherwise fail and restart every
+                # RestartSec forever. HYPRLAND_INSTANCE_SIGNATURE is only
+                # ever present in a real Hyprland session (imported in
+                # hyprland.nix's exec-once), so this skips the unit cleanly
+                # instead.
+                ConditionEnvironment = "HYPRLAND_INSTANCE_SIGNATURE";
             };
             Service = {
                 ExecStartPre = "${wayvncTlsGen}";
@@ -62,6 +70,14 @@ in
     home.file = builtins.listToAttrs (map mkWayvncConfigFile wayvncOutputs);
     systemd.user.services = builtins.listToAttrs (map mkWayvncServiceEntry wayvncOutputs);
 
+    # Manual fix for the GDM->Hyprland ghost cursor (see exec-once below): the
+    # automated DPMS toggle on login reliably runs but doesn't reliably clear
+    # it, so this is a one-key fallback to do it on demand instead of asking
+    # for a dpms off/on every time it happens.
+    wayland.windowManager.hyprland.settings.bind = [
+        "$mainMod CTRL, C, exec, hyprctl dispatch dpms off && hyprctl dispatch dpms on"
+    ];
+
     wayland.windowManager.hyprland.settings.monitor = [
         "DP-5,2560x1440@240,0x0,1"
         verticalMonitor
@@ -71,8 +87,29 @@ in
     ];
 
     wayland.windowManager.hyprland.settings.exec-once = [
+        # GDM's own greeter runs Mutter, which poisons the nvidia hardware
+        # cursor plane with its sprite before Hyprland ever starts (so this
+        # happens on every login/reboot, not just switching back from a
+        # GNOME session). cursor:no_hardware_cursors (hyprland.nix) stops
+        # Hyprland from writing to that plane, but doesn't clear what's
+        # already in it, so the stale sprite shows as a second cursor until
+        # something forces a modeset. A quick DPMS off/on does that - but
+        # exec-once fires as soon as Hyprland itself is up, which can be
+        # before GDM's outgoing Mutter session actually releases the cursor
+        # plane, so the toggle has to wait a moment or it races the handoff
+        # and runs before the plane gets poisoned instead of after. Hyprland
+        # doesn't log exec-once executions at all, so this logs its own run
+        # (with output of each dispatch) - the ghost cursor keeps recurring
+        # despite this fix, and there was no way to tell whether it's actually
+        # running without this.
+        "echo \"=== $(date -Is) ===\" >> ${config.home.homeDirectory}/.cache/dpms-startup-fix.log; sleep 2; ${pkgs.hyprland}/bin/hyprctl dispatch dpms off >> ${config.home.homeDirectory}/.cache/dpms-startup-fix.log 2>&1; ${pkgs.hyprland}/bin/hyprctl dispatch dpms on >> ${config.home.homeDirectory}/.cache/dpms-startup-fix.log 2>&1"
         "artemis-startup-apps"
     ];
+
+    # DP-5 (AOC Q27G4ZD, 240Hz) is Adaptive-Sync capable. vrr=2 turns it on
+    # for fullscreen windows only (i.e. games), so it's a no-op on the
+    # desktop and on DP-6 if that panel doesn't support it.
+    wayland.windowManager.hyprland.settings.misc.vrr = 2;
 
     # Always open Vesktop/Spotify on workspace 2 (DP-6), silently, so they
     # land there directly instead of needing a script to move them after
@@ -157,7 +194,7 @@ in
                 fi
             ) &
 
-            exec "$@"
+            exec ${pkgs.gamemode}/bin/gamemoderun "$@"
         '')
     ];
 }
