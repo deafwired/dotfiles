@@ -1,4 +1,4 @@
-{ config, pkgs, pkgs-unstable, ... }:
+{ config, lib, pkgs, pkgs-unstable, ... }:
 
 {
     imports =
@@ -8,8 +8,13 @@
             ./modules/artemis-bundle.nix
         ];
 
-    boot.loader.systemd-boot.enable = true;
+    boot.loader.systemd-boot.enable = lib.mkForce false;
     boot.loader.efi.canTouchEfiVariables = true;
+    boot.lanzaboote = {
+        enable = true;
+        pkiBundle = "/var/lib/sbctl";
+    };
+    environment.systemPackages = [ pkgs.sbctl ];
 
     nix.settings.experimental-features = ["nix-command" "flakes"];
 
@@ -27,6 +32,23 @@
 
     networking.hostName = "artemis";
     networking.networkmanager.enable = true;
+
+    # The onboard RTL8125 2.5GbE NIC's Energy-Efficient Ethernet causes
+    # periodic latency spikes under gaming traffic (well-documented r8169
+    # issue). ethtool settings don't survive a link reset, so a dispatcher
+    # script re-applies this every time the interface comes up instead of
+    # just running it once.
+    networking.networkmanager.dispatcherScripts = [
+        {
+            type = "basic";
+            source = pkgs.writeShellScript "disable-nic-eee" ''
+                [ "$1" = "enp12s0" ] || exit 0
+                case "$2" in up) ;; *) exit 0 ;; esac
+                ${pkgs.ethtool}/bin/ethtool --set-eee enp12s0 eee off || true
+            '';
+        }
+    ];
+
     networking.firewall = {
         enable = true;
         allowedTCPPorts = [ 8787 2005 36743 ];
@@ -35,18 +57,6 @@
         # over this interface, never the LAN/WAN ones, so it's not in the
         # port lists above.
         trustedInterfaces = [ "tailscale0" ];
-    };
-
-    fileSystems."/mnt/hdd1" = {
-        device = "/dev/disk/by-uuid/7E20EF7A20EF3833";
-        fsType = "ntfs3";
-        options = [ "nofail" "x-systemd.automount" ];
-    };
-
-    fileSystems."/mnt/hdd2" = {
-        device = "/dev/disk/by-uuid/580A5B070A5AE214";
-        fsType = "ntfs3";
-        options = [ "nofail" "x-systemd.automount" ];
     };
 
     time.timeZone = "America/New_York";
@@ -167,6 +177,16 @@
             gnome.default = [ "gnome" "gtk" ];
         };
     };
+
+    # Vesktop screen share throws EGL_BAD_MATCH importing the PipeWire
+    # DMA-BUF on NVIDIA/Hyprland (unresolved upstream), so share via OBS's
+    # virtual camera instead: start OBS -> Start Virtual Camera, then pick
+    # "OBS Virtual Camera" as your camera in Discord's voice/video settings.
+    boot.extraModulePackages = [ config.boot.kernelPackages.v4l2loopback ];
+    boot.kernelModules = [ "v4l2loopback" ];
+    boot.extraModprobeConfig = ''
+        options v4l2loopback exclusive_caps=1 card_label="OBS Virtual Camera"
+    '';
 
     # Fingerprint shenanigans
     services.fwupd.enable = true;
