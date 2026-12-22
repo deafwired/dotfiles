@@ -21,6 +21,9 @@
         copyparty.url = "github:9001/copyparty";
 
         grimoire.url = "github:Slush97/grimoire/stable";
+
+        lanzaboote.url = "github:nix-community/lanzaboote";
+        lanzaboote.inputs.nixpkgs.follows = "nixpkgs";
     };
     
     outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, copyparty, ...}@inputs:
@@ -79,6 +82,7 @@
                         programs.nix-ld.enable = true;
                     })
                     inputs.stylix.nixosModules.stylix
+                    inputs.lanzaboote.nixosModules.lanzaboote
                     ./nixos/artemis.nix
                 ];
             };
