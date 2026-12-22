@@ -196,7 +196,7 @@
             };
             
             exec-once = [
-                "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && hash dbus-update-activation-environment 2>/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE"
+                "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && hash dbus-update-activation-environment 2>/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user start swayosd.service"
                 "ibus-daemon -drxb"
                 "swaybg -i ${config.stylix.image}"
                 "waybar -b mainBar"
@@ -343,18 +343,21 @@
                 # Waybar
                 "$mainMod, M, exec, pkill -SIGUSR1 waybar"
                 "$mainMod, W, exec, pkill -SIGUSR2 waybar"
+            ];
 
-                # Brightness Controls
+            # Hardware keys (external keyboard and laptop F-keys): repeat while
+            # held (e) and work on the lock screen (l).
+            bindel = [
                 ", XF86MonBrightnessUp, exec, swayosd-client --brightness raise"
                 ", XF86MonBrightnessDown, exec, swayosd-client --brightness lower"
-
-                # Audio Controls
                 ", XF86AudioRaiseVolume, exec, swayosd-client --output-volume raise"
                 ", XF86AudioLowerVolume, exec, swayosd-client --output-volume lower"
-                ", XF86AudioMute, exec, swayosd-client --output-volume mute-toggle"
+            ];
 
-                # Media Controls
+            bindl = [
+                ", XF86AudioMute, exec, swayosd-client --output-volume mute-toggle"
                 ", XF86AudioPlay, exec, playerctl play-pause"
+                ", XF86AudioPause, exec, playerctl play-pause"
                 ", XF86AudioNext, exec, playerctl next"
                 ", XF86AudioPrev, exec, playerctl previous"
             ];
