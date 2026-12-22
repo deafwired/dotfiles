@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, lib, ... }:
 {
     home.file.".config/hypr/rofi.sh".source = ./rofi.sh;
 
@@ -140,7 +140,11 @@
             general = {
                 lock_cmd = "pidof hyprlock || hyprlock";
                 before_sleep_cmd = "loginctl lock-session";
-                after_sleep_cmd = "hyprctl dispatch dpms on";
+                # A bare "dpms on" doesn't force a full modeset, so it doesn't
+                # clear the stale nvidia hardware cursor sprite left over from
+                # before suspend (see cursor.no_hardware_cursors above) - off
+                # then on does, the same toggle that clears it after login.
+                after_sleep_cmd = "hyprctl dispatch dpms off && hyprctl dispatch dpms on";
             };
 
             listener = [
@@ -156,6 +160,16 @@
             ];
         };
     };
+
+    # graphical-session.target also fires for GNOME logins (it's not
+    # Hyprland-specific), where hypridle's ext-idle-notifier-v1 doesn't
+    # exist, so it would otherwise fail and restart every RestartSec
+    # forever. HYPRLAND_INSTANCE_SIGNATURE is only ever present in a real
+    # Hyprland session (imported in the exec-once below), so this adds it
+    # alongside home-manager's own WAYLAND_DISPLAY condition (ConditionEnvironment
+    # lines AND together) to skip the unit cleanly instead.
+    systemd.user.services.hypridle.Unit.ConditionEnvironment =
+        lib.mkForce [ "WAYLAND_DISPLAY" "HYPRLAND_INSTANCE_SIGNATURE" ];
 
     wayland.windowManager.hyprland = {
         enable = true;
@@ -196,7 +210,18 @@
             };
             
             exec-once = [
-                "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && hash dbus-update-activation-environment 2>/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user start swayosd.service"
+                # xdg-desktop-portal.service is already running by the time
+                # this fires (something D-Bus-activates it early), carrying
+                # whatever XDG_CURRENT_DESKTOP was last imported - GNOME's,
+                # if this is a GNOME->Hyprland switch. It picks its backend
+                # list (xdg.portal.config.*.default) from that var once, at
+                # its own startup, so a stale GNOME value makes it route
+                # screen share to backends that don't implement ScreenCast
+                # under Hyprland, failing every time with "No such interface
+                # org.freedesktop.impl.portal.ScreenCast". Restarting it
+                # after the env import makes it re-read XDG_CURRENT_DESKTOP
+                # and pick the right (hyprland/gtk) backends.
+                "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && hash dbus-update-activation-environment 2>/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user start swayosd.service; systemctl --user stop xdg-desktop-portal-gnome.service xdg-desktop-portal.service 2>/dev/null; systemctl --user start xdg-desktop-portal.service"
                 "ibus-daemon -drxb"
                 "swaybg -i ${config.stylix.image}"
                 "waybar -b mainBar"
