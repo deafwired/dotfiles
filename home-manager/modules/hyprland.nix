@@ -6,13 +6,19 @@ let
     smartFullscreen = pkgs.writeShellScript "smart-fullscreen" ''
         hyprctl=${pkgs.hyprland}/bin/hyprctl
         jq=${pkgs.jq}/bin/jq
-        read -r title pinned full < <($hyprctl -j activewindow | $jq -r '[.title, .pinned, (.fullscreen != 0)] | @tsv')
+        read -r title pinned full addr < <($hyprctl -j activewindow | $jq -r '[.title, .pinned, (.fullscreen != 0), .address] | @tsv')
         if [ "$title" = "Picture-in-Picture" ]; then
             if [ "$full" = "true" ]; then
                 $hyprctl dispatch fullscreen
                 [ "$pinned" = "true" ] || $hyprctl dispatch pin
             else
                 [ "$pinned" = "true" ] && $hyprctl dispatch pin
+                # Hyprland restores the window to its "last floating
+                # position" on un-fullscreen, which goes stale once the
+                # window has been carried to another workspace (it comes
+                # back centred). A +1/-1 nudge refreshes it first.
+                $hyprctl --batch "dispatch movewindowpixel 1 0,address:$addr ; dispatch movewindowpixel -1 0,address:$addr"
+                sleep 0.1
                 $hyprctl dispatch fullscreen
             fi
         else
