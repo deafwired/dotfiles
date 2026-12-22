@@ -10,7 +10,7 @@
     nix.settings.sandbox = "relaxed";
 
     environment.systemPackages = with pkgs; [
-        vesktop
+        pkgs-unstable.vesktop
         # discord
         wget
         fastfetch
@@ -55,7 +55,7 @@
         waybar
         wttrbar
         chromium
-        steam
+        heroic
         keepassxc
         tealdeer
         gh
