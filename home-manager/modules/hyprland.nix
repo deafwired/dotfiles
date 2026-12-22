@@ -1,4 +1,25 @@
 { config, pkgs, lib, ... }:
+let
+    # Hyprland refuses to fullscreen a pinned window, so for the pinned
+    # Firefox PiP window: unpin -> fullscreen, and re-pin when leaving
+    # fullscreen. Everything else gets a plain fullscreen toggle.
+    smartFullscreen = pkgs.writeShellScript "smart-fullscreen" ''
+        hyprctl=${pkgs.hyprland}/bin/hyprctl
+        jq=${pkgs.jq}/bin/jq
+        read -r title pinned full < <($hyprctl -j activewindow | $jq -r '[.title, .pinned, (.fullscreen != 0)] | @tsv')
+        if [ "$title" = "Picture-in-Picture" ]; then
+            if [ "$full" = "true" ]; then
+                $hyprctl dispatch fullscreen
+                [ "$pinned" = "true" ] || $hyprctl dispatch pin
+            else
+                [ "$pinned" = "true" ] && $hyprctl dispatch pin
+                $hyprctl dispatch fullscreen
+            fi
+        else
+            $hyprctl dispatch fullscreen
+        fi
+    '';
+in
 {
     home.file.".config/hypr/rofi.sh".source = ./rofi.sh;
 
@@ -333,7 +354,7 @@
                 "$mainMod, 0, workspace, 10"
 
                 # toggle fullscreen
-                "SUPER,F,fullscreen"
+                "SUPER,F,exec,${smartFullscreen}"
 
                 # Move active window to a workspace with mainMod + SHIFT + [0-9]
                 "$mainMod SHIFT, 1, movetoworkspace, 1"
@@ -391,6 +412,11 @@
                 "workspace special:magic silent, match:class ^(obsidian|Obsidian)$"
                 "float on, match:class ^(org.keepassxc.KeePassXC)$"
                 "size 900 700, match:class ^(org.keepassxc.KeePassXC)$"
+                # Firefox picture-in-picture: float, keep on top, and pin so it
+                # follows you across every workspace.
+                "float on, match:title ^(Picture-in-Picture)$"
+                "pin on, match:title ^(Picture-in-Picture)$"
+                "keep_aspect_ratio on, match:title ^(Picture-in-Picture)$"
             ];
         };
     };
